@@ -6,6 +6,8 @@ module "agentcontrol" {
   region      = var.region
   bq_location = var.bq_location
   image_tag   = var.image_tag
+  name_prefix = var.name_prefix
+  labels      = var.labels
 
   api_min_instances       = var.api_min_instances
   api_max_instances       = var.api_max_instances

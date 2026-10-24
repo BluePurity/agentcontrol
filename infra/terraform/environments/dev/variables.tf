@@ -96,3 +96,15 @@ variable "budget_amount" {
   type    = number
   default = null
 }
+
+variable "name_prefix" {
+  description = "Prefix for all resource names (shared-project safety)."
+  type        = string
+  default     = "agentcontrol"
+}
+
+variable "labels" {
+  description = "Extra labels on every resource, e.g. { team = \"pre-sales\", owner = \"dezoko\", cost-center = \"agentcontrol\" }."
+  type        = map(string)
+  default     = {}
+}

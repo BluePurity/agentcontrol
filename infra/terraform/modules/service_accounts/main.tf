@@ -9,7 +9,7 @@ variable "project_id" {
 variable "prefix" {
   description = "account_id prefix (account ids must be 6-30 chars)."
   type        = string
-  default     = "ac-"
+  default     = "agentctl-"
 }
 
 locals {

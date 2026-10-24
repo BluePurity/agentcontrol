@@ -107,7 +107,9 @@ fi
 # 1. Terraform ---------------------------------------------------------------------
 if [[ $SKIP_TF -eq 0 ]]; then
   echo "== [1/4] terraform"
-  run terraform -chdir="$TF_DIR" init -input=false
+  STATE_BUCKET="${TF_STATE_BUCKET:-${PROJECT}-agentcontrol-tfstate}"
+  run terraform -chdir="$TF_DIR" init -input=false -reconfigure \
+    -backend-config="bucket=$STATE_BUCKET" -backend-config="prefix=agentcontrol/$ENV_NAME"
   run terraform -chdir="$TF_DIR" plan -input=false -var="project_id=$PROJECT" -var="region=$REGION" -out=tfplan
   run terraform -chdir="$TF_DIR" apply -input=false tfplan
 else
@@ -123,7 +125,7 @@ if [[ $SKIP_BUILD -eq 0 ]]; then
     --config="$ROOT/infra/cloudbuild/cloudbuild.yaml" \
     --service-account="projects/$PROJECT/serviceAccounts/$DEPLOYER_SA" \
     --gcs-source-staging-dir="gs://$SRC_BUCKET/source" \
-    --substitutions="_ENV=$ENV_NAME,_REGION=$REGION,_REPO=$REPO,_FIREBASE_API_KEY=${FIREBASE_WEB_API_KEY:-},_FIREBASE_AUTH_DOMAIN=${PROJECT}.firebaseapp.com,COMMIT_SHA=$COMMIT_SHA,SHORT_SHA=$SHORT_SHA"
+    --substitutions="_ENV=$ENV_NAME,_REGION=$REGION,_REPO=$REPO,_PREFIX=${NAME_PREFIX:-agentcontrol},_FIREBASE_API_KEY=${FIREBASE_WEB_API_KEY:-},_FIREBASE_AUTH_DOMAIN=${PROJECT}.firebaseapp.com,COMMIT_SHA=$COMMIT_SHA,SHORT_SHA=$SHORT_SHA"
 else
   echo "== [2/4] cloud build: skipped"
 fi
@@ -131,7 +133,7 @@ fi
 # 3. Migrations -------------------------------------------------------------------------
 if [[ $SKIP_BUILD -eq 1 ]]; then
   echo "== [3/4] migrate (no build: running job with its current image)"
-  run gcloud run jobs execute db-migrate --project="$PROJECT" --region="$REGION" --wait
+  run gcloud run jobs execute "${NAME_PREFIX:-agentcontrol}-db-migrate" --project="$PROJECT" --region="$REGION" --wait
 else
   echo "== [3/4] migrate: executed by Cloud Build before service rollout (schema first, then code)"
 fi

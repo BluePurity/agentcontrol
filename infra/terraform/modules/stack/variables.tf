@@ -38,8 +38,23 @@ variable "bq_location" {
 }
 
 variable "labels" {
-  type    = map(string)
-  default = {}
+  description = "Extra labels merged onto every resource (e.g. team, owner, cost-center). Lowercase keys/values, [a-z0-9_-]."
+  type        = map(string)
+  default     = {}
+  validation {
+    condition     = alltrue([for k, v in var.labels : can(regex("^[a-z][a-z0-9_-]{0,62}$", k)) && can(regex("^[a-z0-9_-]{0,63}$", v))])
+    error_message = "GCP labels: keys/values lowercase letters, digits, '_' or '-' (keys start with a letter, max 63)."
+  }
+}
+
+variable "name_prefix" {
+  description = "Prefix for every resource name (services, job, topics, buckets). Keeps names unique in shared projects."
+  type        = string
+  default     = "agentcontrol"
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{2,20}$", var.name_prefix))
+    error_message = "name_prefix: 3-21 chars, lowercase letters, digits, '-'."
+  }
 }
 
 # ------------------------------------------------------------------ images ----

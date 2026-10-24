@@ -6,12 +6,23 @@ data "google_project" "this" {
 
 locals {
   project_number = data.google_project.this.number
-  labels         = merge({ app = "agentcontrol", env = var.environment, managed-by = "terraform" }, var.labels)
+  # Standard labels on every labelable resource. In a shared GCP project these identify the
+  # app (filter in console / `gcloud ... --filter=labels.app=agentcontrol`) and split billing
+  # (Billing export: labels.app / labels.component / labels.cost-center).
+  labels = merge({
+    app        = "agentcontrol"
+    env        = var.environment
+    managed-by = "terraform"
+    part-of    = "agentcontrol-platform"
+    repo       = "bluepurity-agentcontrol"
+  }, var.labels)
 
+  # Every resource name starts with name_prefix so it is unambiguous next to other apps.
+  p = var.name_prefix
   service_names = {
-    api       = "control-api"
-    writer    = "event-writer"
-    dashboard = "dashboard"
+    api       = "${local.p}-api"
+    writer    = "${local.p}-writer"
+    dashboard = "${local.p}-dashboard"
   }
 
   # Deterministic Cloud Run URLs (https://SERVICE-PROJECT_NUMBER.REGION.run.app). Used where a
@@ -93,7 +104,7 @@ module "artifact_registry" {
   project_id    = var.project_id
   region        = var.region
   repository_id = var.artifact_repository_id
-  labels        = local.labels
+  labels        = merge(local.labels, { component = "registry" })
   depends_on    = [module.project_services]
 }
 
@@ -109,12 +120,12 @@ resource "google_artifact_registry_repository_iam_member" "deployer_writer" {
 # only needs read access to this bucket instead of the project-wide default *_cloudbuild bucket.
 resource "google_storage_bucket" "build_source" {
   project                     = var.project_id
-  name                        = "${var.project_id}-agentcontrol-build-src"
+  name                        = "${var.project_id}-${local.p}-build-src"
   location                    = var.region
   uniform_bucket_level_access = true
   public_access_prevention    = "enforced"
   force_destroy               = true
-  labels                      = local.labels
+  labels                      = merge(local.labels, { component = "build" })
 
   lifecycle_rule {
     condition {
@@ -146,7 +157,7 @@ module "cloudsql" {
   max_connections       = local.db_max_connections
   deletion_protection   = var.db_deletion_protection
   backup_retained_count = var.db_backup_retained_count
-  labels                = local.labels
+  labels                = merge(local.labels, { component = "database" })
   depends_on            = [module.project_services]
 }
 
@@ -158,7 +169,7 @@ resource "random_password" "key_pepper" {
 module "secrets" {
   source     = "../secrets"
   project_id = var.project_id
-  labels     = local.labels
+  labels     = merge(local.labels, { component = "secrets" })
   secrets = {
     (local.secret_ids.database_url) = { control_api = module.service_accounts.members["control_api"] }
     (local.secret_ids.key_pepper) = {
@@ -182,7 +193,7 @@ module "bigquery" {
   deletion_protection       = var.bq_table_deletion_protection
   writer_members            = { event_writer = module.service_accounts.members["event_writer"] }
   reader_members            = { control_api = module.service_accounts.members["control_api"] }
-  labels                    = local.labels
+  labels                    = merge(local.labels, { component = "analytics" })
   depends_on                = [module.project_services]
 }
 
@@ -195,7 +206,10 @@ module "pubsub" {
   push_service_account_email = module.service_accounts.emails["pubsub_push"]
   push_service_account_name  = module.service_accounts.names["pubsub_push"]
   publisher_members          = { control_api = module.service_accounts.members["control_api"] }
-  labels                     = local.labels
+  topic_name                 = "${local.p}-events"
+  dlq_topic_name             = "${local.p}-events-dlq"
+  subscription_name          = "${local.p}-events-writer"
+  labels                     = merge(local.labels, { component = "events" })
   depends_on                 = [module.project_services]
 }
 
@@ -221,7 +235,7 @@ module "control_api" {
   memory              = "1Gi"
   health_path         = "/healthz"
   deletion_protection = var.cloud_run_deletion_protection
-  labels              = local.labels
+  labels              = merge(local.labels, { component = "api" })
   depends_on          = [module.secrets]
 }
 
@@ -247,7 +261,7 @@ module "event_writer" {
   memory              = "1Gi"
   health_path         = "/healthz"
   deletion_protection = var.cloud_run_deletion_protection
-  labels              = local.labels
+  labels              = merge(local.labels, { component = "writer" })
   depends_on          = [module.secrets]
 }
 
@@ -267,7 +281,7 @@ module "dashboard" {
   memory                = "512Mi"
   health_path           = null # TCP startup probe; no assumption about a dashboard health route
   deletion_protection   = var.cloud_run_deletion_protection
-  labels                = local.labels
+  labels                = merge(local.labels, { component = "dashboard" })
   depends_on            = [module.project_services]
 }
 
@@ -275,7 +289,7 @@ module "db_migrate" {
   source                = "../cloud_run_job"
   project_id            = var.project_id
   region                = var.region
-  name                  = "db-migrate"
+  name                  = "${local.p}-db-migrate"
   image                 = local.image.api
   command               = ["alembic"]
   args                  = ["upgrade", "head"]
@@ -286,7 +300,7 @@ module "db_migrate" {
   }
   cloudsql_instances  = [module.cloudsql.connection_name]
   deletion_protection = var.cloud_run_deletion_protection
-  labels              = local.labels
+  labels              = merge(local.labels, { component = "migrate" })
   depends_on          = [module.secrets]
 }
 

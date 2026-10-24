@@ -14,6 +14,8 @@ substitutions:
   _ENV: dev
   _REGION: us-central1
   _REPO: agentcontrol
+  # Must match Terraform var.name_prefix (service/job names are ${_PREFIX}-api, -writer, -dashboard, -db-migrate).
+  _PREFIX: agentcontrol
   # Dashboard build-time (NEXT_PUBLIC_*) Firebase web config. Public identifiers, not secrets.
   _FIREBASE_API_KEY: ""
   _FIREBASE_AUTH_DOMAIN: ""
@@ -117,9 +119,10 @@ steps:
       - pipefail
       - -c
       - |
-        gcloud run jobs update db-migrate --region="${_REGION}" \
+        gcloud run jobs update ${_PREFIX}-db-migrate --region="${_REGION}" \
+          --update-labels=version=$SHORT_SHA \
           --image="${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/control-api:$COMMIT_SHA" --quiet
-        gcloud run jobs execute db-migrate --region="${_REGION}" --wait
+        gcloud run jobs execute ${_PREFIX}-db-migrate --region="${_REGION}" --wait
 
   # ----------------------------------------------------------------- deploy ----
   - id: deploy-writer
@@ -129,9 +132,10 @@ steps:
     args:
       - run
       - deploy
-      - event-writer
+      - ${_PREFIX}-writer
       - --region=${_REGION}
       - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/event-writer:$COMMIT_SHA
+      - --update-labels=version=$SHORT_SHA
       - --quiet
 
   - id: deploy-api
@@ -141,9 +145,10 @@ steps:
     args:
       - run
       - deploy
-      - control-api
+      - ${_PREFIX}-api
       - --region=${_REGION}
       - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/control-api:$COMMIT_SHA
+      - --update-labels=version=$SHORT_SHA
       - --quiet
 
   - id: deploy-dashboard
@@ -153,9 +158,10 @@ steps:
     args:
       - run
       - deploy
-      - dashboard
+      - ${_PREFIX}-dashboard
       - --region=${_REGION}
       - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/dashboard:$COMMIT_SHA
+      - --update-labels=version=$SHORT_SHA
       - --quiet
 
 # Recorded for provenance (already pushed above).

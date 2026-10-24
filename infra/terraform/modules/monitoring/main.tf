@@ -65,7 +65,7 @@ locals {
 
 resource "google_monitoring_alert_policy" "run_5xx_ratio" {
   project               = var.project_id
-  display_name          = "[${var.environment}] Cloud Run 5xx ratio > ${var.error_ratio_threshold * 100}%"
+  display_name          = "[agentcontrol ${var.environment}] Cloud Run 5xx ratio > ${var.error_ratio_threshold * 100}%"
   combiner              = "OR"
   notification_channels = local.channels
 
@@ -104,7 +104,7 @@ resource "google_monitoring_alert_policy" "run_5xx_ratio" {
 
 resource "google_monitoring_alert_policy" "api_latency_p95" {
   project               = var.project_id
-  display_name          = "[${var.environment}] control-api p95 latency > ${var.api_p95_latency_ms}ms"
+  display_name          = "[agentcontrol ${var.environment}] API p95 latency > ${var.api_p95_latency_ms}ms"
   combiner              = "OR"
   notification_channels = local.channels
 
@@ -130,7 +130,7 @@ resource "google_monitoring_alert_policy" "api_latency_p95" {
 
 resource "google_monitoring_alert_policy" "writer_backlog_age" {
   project               = var.project_id
-  display_name          = "[${var.environment}] agent-events oldest unacked > ${var.oldest_unacked_age_s}s"
+  display_name          = "[agentcontrol ${var.environment}] events oldest unacked > ${var.oldest_unacked_age_s}s"
   combiner              = "OR"
   notification_channels = local.channels
 
@@ -159,7 +159,7 @@ resource "google_monitoring_alert_policy" "writer_backlog_age" {
 
 resource "google_monitoring_alert_policy" "dlq_not_empty" {
   project               = var.project_id
-  display_name          = "[${var.environment}] agent-events DLQ has messages"
+  display_name          = "[agentcontrol ${var.environment}] events DLQ has messages"
   combiner              = "OR"
   notification_channels = local.channels
 
