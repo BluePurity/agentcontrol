@@ -1,0 +1,165 @@
+# Build -> push -> migrate -> deploy for one environment.
+#
+# Triggered builds get COMMIT_SHA/SHORT_SHA automatically. For manual builds pass them:
+#   gcloud builds submit . --config=infra/cloudbuild/cloudbuild.yaml \
+#     --service-account=projects/PROJECT/serviceAccounts/ac-cloudbuild-deployer@PROJECT.iam.gserviceaccount.com \
+#     --gcs-source-staging-dir=gs://PROJECT-agentcontrol-build-src/source \
+#     --substitutions=_ENV=dev,_REGION=us-central1,_REPO=agentcontrol,COMMIT_SHA=$(git rev-parse HEAD),SHORT_SHA=$(git rev-parse --short=7 HEAD)
+# (scripts/deploy_gcp.sh does this.)
+#
+# Images: REGION-docker.pkg.dev/PROJECT/REPO/{control-api,event-writer,dashboard}:{SHORT_SHA,COMMIT_SHA}
+# Services/job are created by Terraform; this pipeline only rolls out images.
+
+substitutions:
+  _ENV: dev
+  _REGION: us-central1
+  _REPO: agentcontrol
+  # Dashboard build-time (NEXT_PUBLIC_*) Firebase web config. Public identifiers, not secrets.
+  _FIREBASE_API_KEY: ""
+  _FIREBASE_AUTH_DOMAIN: ""
+
+options:
+  logging: CLOUD_LOGGING_ONLY # required with a user-specified build service account
+  machineType: E2_HIGHCPU_8
+  dynamicSubstitutions: true
+  env:
+    - DOCKER_BUILDKIT=1
+
+timeout: 2400s
+
+steps:
+  - id: guard
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -euo
+      - pipefail
+      - -c
+      - |
+        case "${_ENV}" in dev|staging) ;; *) echo "refusing _ENV=${_ENV} (Phase 1: dev|staging only)"; exit 1;; esac
+        if [ -z "${COMMIT_SHA}" ] || [ -z "${SHORT_SHA}" ]; then
+          echo "COMMIT_SHA/SHORT_SHA are empty; pass them via --substitutions for manual builds"; exit 1
+        fi
+
+  # ------------------------------------------------------------------ build ----
+  - id: build-api
+    waitFor: [guard]
+    name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - -f
+      - apps/api/Dockerfile
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/control-api:$SHORT_SHA
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/control-api:$COMMIT_SHA
+      - .
+
+  - id: build-writer
+    waitFor: [guard]
+    name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - -f
+      - apps/event_writer/Dockerfile
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/event-writer:$SHORT_SHA
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/event-writer:$COMMIT_SHA
+      - .
+
+  # apps/web/Dockerfile is owned by the web app; build context is apps/web.
+  - id: build-dashboard
+    waitFor: [guard]
+    name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - -f
+      - apps/web/Dockerfile
+      - --build-arg
+      - NEXT_PUBLIC_AUTH_MODE=firebase
+      - --build-arg
+      - NEXT_PUBLIC_FIREBASE_API_KEY=${_FIREBASE_API_KEY}
+      - --build-arg
+      - NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=${_FIREBASE_AUTH_DOMAIN}
+      - --build-arg
+      - NEXT_PUBLIC_FIREBASE_PROJECT_ID=$PROJECT_ID
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/dashboard:$SHORT_SHA
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/dashboard:$COMMIT_SHA
+      - apps/web
+
+  # ------------------------------------------------------------------- push ----
+  - id: push-api
+    waitFor: [build-api]
+    name: gcr.io/cloud-builders/docker
+    args: [push, --all-tags, "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/control-api"]
+
+  - id: push-writer
+    waitFor: [build-writer]
+    name: gcr.io/cloud-builders/docker
+    args: [push, --all-tags, "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/event-writer"]
+
+  - id: push-dashboard
+    waitFor: [build-dashboard]
+    name: gcr.io/cloud-builders/docker
+    args: [push, --all-tags, "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/dashboard"]
+
+  # ---------------------------------------------------------------- migrate ----
+  # Schema first, then code: migrations must stay backward compatible with the running revision.
+  - id: migrate
+    waitFor: [push-api]
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -euo
+      - pipefail
+      - -c
+      - |
+        gcloud run jobs update db-migrate --region="${_REGION}" \
+          --image="${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/control-api:$COMMIT_SHA" --quiet
+        gcloud run jobs execute db-migrate --region="${_REGION}" --wait
+
+  # ----------------------------------------------------------------- deploy ----
+  - id: deploy-writer
+    waitFor: [migrate, push-writer]
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - event-writer
+      - --region=${_REGION}
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/event-writer:$COMMIT_SHA
+      - --quiet
+
+  - id: deploy-api
+    waitFor: [migrate]
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - control-api
+      - --region=${_REGION}
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/control-api:$COMMIT_SHA
+      - --quiet
+
+  - id: deploy-dashboard
+    waitFor: [deploy-api, push-dashboard]
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - dashboard
+      - --region=${_REGION}
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/dashboard:$COMMIT_SHA
+      - --quiet
+
+# Recorded for provenance (already pushed above).
+images:
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/control-api:$COMMIT_SHA
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/event-writer:$COMMIT_SHA
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/dashboard:$COMMIT_SHA

@@ -1,0 +1,64 @@
+[project]
+name = "agentcontrol-workspace"
+version = "0.1.0"
+requires-python = ">=3.12,<3.14"
+dependencies = []
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/*", "apps/api", "apps/event_writer", "apps/example_adk"]
+
+[tool.uv.sources]
+agentcontrol-core = { workspace = true }
+agentcontrol-adk = { workspace = true }
+agentcontrol-api = { workspace = true }
+agentcontrol-writer = { workspace = true }
+agentcontrol-example-adk = { workspace = true }
+
+[dependency-groups]
+dev = [
+  "agentcontrol-core",
+  "agentcontrol-adk",
+  "agentcontrol-api[gcp]",
+  "agentcontrol-writer",
+  "agentcontrol-example-adk",
+  "pytest>=8.3",
+  "pytest-asyncio>=0.24",
+  "ruff>=0.7",
+  "mypy>=1.13",
+  "respx>=0.21",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["packages", "apps/api/tests", "apps/event_writer/tests", "apps/example_adk/tests", "tests"]
+addopts = "-q --import-mode=importlib"
+pythonpath = [".", "apps/api/tests"]
+filterwarnings = ["ignore::DeprecationWarning", "ignore::UserWarning"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["apps/web", "apps/api/migrations/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "ASYNC"]
+ignore = ["S101", "B008", "S311", "E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S105", "S106", "S108", "ASYNC"]
+"tests/**" = ["S105", "S106", "S108", "ASYNC"]
+# SQL composed only from allowlisted fragments; all values are bound parameters (see module docstring).
+"apps/api/agentcontrol_api/analytics/queries.py" = ["S608"]
+# dev-only defaults; Settings refuses them in staging/production.
+"apps/api/agentcontrol_api/config.py" = ["S105"]
+"scripts/**" = ["S603", "S607"]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+check_untyped_defs = true
+packages = ["agentcontrol_core", "agentcontrol_adk"]

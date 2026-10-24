@@ -1,0 +1,35 @@
+[project]
+name = "agentcontrol-api"
+version = "0.1.0"
+description = "AgentControl control plane API (FastAPI)."
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115,<1",
+  "uvicorn[standard]>=0.32",
+  "pydantic[email]>=2.9,<3",
+  "pydantic-settings>=2.6",
+  "sqlalchemy[asyncio]>=2.0.36,<2.1",
+  "asyncpg>=0.30",
+  "psycopg[binary]>=3.2",
+  "alembic>=1.14",
+  "pyjwt>=2.9",
+  "httpx>=0.27",
+  "agentcontrol-core",
+]
+
+[project.optional-dependencies]
+gcp = [
+  "firebase-admin>=6.5",
+  "google-cloud-pubsub>=2.26",
+  "google-cloud-bigquery>=3.27",
+  "google-cloud-bigquery-storage>=2.27",
+  "protobuf>=5",
+  "google-auth>=2.35",
+]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["agentcontrol_api"]

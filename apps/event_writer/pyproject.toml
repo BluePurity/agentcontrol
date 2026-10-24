@@ -1,0 +1,13 @@
+[project]
+name = "agentcontrol-writer"
+version = "0.1.0"
+description = "AgentControl event-writer: Pub/Sub push -> BigQuery."
+requires-python = ">=3.12"
+dependencies = ["agentcontrol-api[gcp]", "fastapi>=0.115,<1", "uvicorn[standard]>=0.32"]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["agentcontrol_writer"]

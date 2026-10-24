@@ -1,0 +1,56 @@
+# PR checks on Cloud Build (no deploy, no GCP data access needed).
+#
+# Scope note: DB-backed tests need a live Postgres (conftest.py `migrated_db` runs Alembic
+# against TEST_DATABASE_URL). Running a Postgres sidecar in Cloud Build is possible
+# (docker run on the `cloudbuild` network) but brittle, so this pipeline runs lint +
+# the DB-free unit suite (SDK packages) only. The full suite with Postgres runs in
+# GitHub Actions (.github/workflows/ci.yml).
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+  machineType: E2_HIGHCPU_8
+
+timeout: 1800s
+
+steps:
+  - id: python
+    name: python:3.12-slim
+    entrypoint: bash
+    env:
+      - UV_LINK_MODE=copy
+      - UV_PYTHON_DOWNLOADS=never
+    args:
+      - -euo
+      - pipefail
+      - -c
+      - |
+        pip install --quiet "uv==0.12.15"
+        uv sync --frozen
+        uv run ruff check .
+        uv run ruff format --check . || echo "WARN: ruff format differences (non-blocking)"
+        uv run pytest packages
+
+  - id: terraform
+    name: hashicorp/terraform:1.15
+    entrypoint: sh
+    waitFor: ["-"]
+    args:
+      - -euc
+      - |
+        terraform fmt -check -recursive infra/terraform
+        for env in dev staging; do  # $$ escapes Cloud Build substitution
+          terraform -chdir=infra/terraform/environments/$$env init -backend=false -input=false
+          terraform -chdir=infra/terraform/environments/$$env validate
+        done
+        terraform -chdir=infra/terraform/modules/stack init -backend=false -input=false
+        terraform -chdir=infra/terraform/modules/stack test
+
+  - id: docker-build-api
+    name: gcr.io/cloud-builders/docker
+    waitFor: ["-"]
+    args: [build, -f, apps/api/Dockerfile, -t, control-api:ci, .]
+
+  - id: docker-build-writer
+    name: gcr.io/cloud-builders/docker
+    waitFor: ["-"]
+    args: [build, -f, apps/event_writer/Dockerfile, -t, event-writer:ci, .]

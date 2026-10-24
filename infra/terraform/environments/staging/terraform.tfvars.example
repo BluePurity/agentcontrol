@@ -1,0 +1,24 @@
+# cp terraform.tfvars.example terraform.tfvars   (terraform.tfvars is gitignored)
+project_id  = "agentcontrol-staging-123456"
+region      = "us-central1" # example; validate residency/compatibility first
+bq_location = "US"          # must contain `region` (US for us-*, EU for europe-*) or equal it
+
+# image_tag = "abc1234"     # leave unset on the first apply (placeholder image)
+
+api_max_instances       = 5
+writer_max_instances    = 5
+dashboard_max_instances = 3
+api_min_instances       = 0
+
+db_tier                      = "db-custom-1-3840" # dedicated core
+db_deletion_protection       = true
+bq_partition_expiration_days = 90
+bq_table_deletion_protection = true
+
+# Firebase web config (Project settings -> General -> Your apps -> Web app).
+firebase_web_api_key = ""
+extra_cors_origins   = [] # e.g. ["https://staging.agentcontrol.example.com"]
+
+alert_email = "" # optional
+# billing_account = "XXXXXX-XXXXXX-XXXXXX"   # optional; enables the budget
+# budget_amount   = 0                        # your monthly amount

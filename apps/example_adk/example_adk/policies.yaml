@@ -1,0 +1,14 @@
+# Demo policy set (spec section 9). Applied by scripts/seed_demo.py via the API.
+rules:
+  - agent: invoice_agent
+    action: invoice.read
+    resource: "INV-1042"
+    effect: allow
+  - agent: invoice_agent
+    action: payment.draft
+    resource: "INV-1042"
+    effect: allow
+  - agent: invoice_agent
+    action: payment.execute
+    resource: "*"
+    effect: deny
