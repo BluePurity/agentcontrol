@@ -29,18 +29,36 @@ def _check(r: httpx.Response) -> Any:
     return r.json() if r.content else None
 
 
+async def firebase_id_token(api_key: str, email: str, password: str) -> str:
+    """Sign in with Firebase Auth (email/password) via the Identity Toolkit REST API."""
+    async with httpx.AsyncClient(timeout=10) as c:
+        r = await c.post(
+            f"https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key={api_key}",
+            json={"email": email, "password": password, "returnSecureToken": True},
+        )
+        if r.status_code != 200:
+            raise SystemExit(
+                f"Firebase sign-in failed: {r.json().get('error', {}).get('message', r.status_code)}"
+            )
+        return r.json()["idToken"]
+
+
 async def seed(
     api_url: str,
     email: str = "demo@example.com",
     org_name: str = "Demo Org",
     project_name: str = "procurement-demo",
     enforcement_mode: str = "enforce",
+    id_token: str | None = None,
 ) -> dict[str, str]:
     from agentcontrol_adk import discover_tree
     from example_adk.agents import build_root_agent
 
     async with httpx.AsyncClient(base_url=api_url, timeout=10) as c:
-        token = _check(await c.post("/v1/auth/dev-login", json={"email": email}))["token"]
+        if id_token:
+            token = id_token
+        else:
+            token = _check(await c.post("/v1/auth/dev-login", json={"email": email}))["token"]
         h = {"Authorization": f"Bearer {token}"}
         orgs = _check(await c.get("/v1/me", headers=h))["organizations"]
         org = next((o for o in orgs if o["name"] == org_name), None) or _check(
@@ -129,8 +147,19 @@ def main() -> None:
     )
     ap.add_argument("--email", default="demo@example.com")
     ap.add_argument("--mode", choices=["enforce", "observe"], default="enforce")
+    ap.add_argument(
+        "--firebase-api-key",
+        default=os.environ.get("FIREBASE_WEB_API_KEY"),
+        help="sign in via Firebase (cloud). Password from AGENTCONTROL_SEED_PASSWORD.",
+    )
     args = ap.parse_args()
-    out = asyncio.run(seed(args.api_url, args.email, enforcement_mode=args.mode))
+    id_token = None
+    if args.firebase_api_key:
+        password = os.environ.get("AGENTCONTROL_SEED_PASSWORD")
+        if not password:
+            raise SystemExit("set AGENTCONTROL_SEED_PASSWORD for Firebase sign-in")
+        id_token = asyncio.run(firebase_id_token(args.firebase_api_key, args.email, password))
+    out = asyncio.run(seed(args.api_url, args.email, enforcement_mode=args.mode, id_token=id_token))
     env_file = ROOT / "apps/example_adk/.env.demo"
     env_file.write_text(
         f"AGENTCONTROL_API_URL={args.api_url}\nAGENTCONTROL_API_KEY={out['api_key']}\n"

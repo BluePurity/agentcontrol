@@ -141,6 +141,7 @@ def create_app(settings: WriterSettings | None = None, sink: EventSink | None = 
             state["sink"] = sink or build_sink(settings)
         return state["sink"]
 
+    @app.get("/health")
     @app.get("/healthz")
     async def healthz() -> dict:
         return {"status": "ok"}

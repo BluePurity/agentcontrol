@@ -71,6 +71,9 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
                                  "status": response.status_code}, "latency_ms": latency})
         return response
 
+    # Cloud Run's front end reserves some paths ending in "z" (e.g. /healthz returns a Google 404
+    # externally; in-container probes still reach it). /health is the external alias.
+    @app.get("/health", tags=["health"])
     @app.get("/healthz", tags=["health"])
     async def healthz() -> dict:
         return {"status": "ok", "version": __version__}

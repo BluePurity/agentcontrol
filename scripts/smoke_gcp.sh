@@ -18,7 +18,7 @@ Optional (BigQuery dedup check, skipped if `bq` is missing or any of these are u
   BQ_WAIT_S               seconds to wait for the event to land (default 180)
 
 Checks:
-  1. GET  /healthz                         -> 200
+  1. GET  /health                         -> 200
   2. POST /v1/events/batch (1 synthetic)   -> 202, accepted=1
   3. POST /v1/policy/evaluate unknown agent -> DENY / UNKNOWN_AGENT
   4. (optional) bq query using infra/bigquery/dedup_query_template.sql -> exactly 1 deduped row
@@ -54,8 +54,8 @@ json_get() { # json_get FILE KEY -> prints value ("" if missing)
 }
 
 # --- 1. health ---------------------------------------------------------------
-code=$(curl -sS -o "$TMP/health.json" -w '%{http_code}' --max-time "$TIMEOUT" "$API_URL/healthz" || echo 000)
-[[ "$code" == "200" ]] && pass "GET /healthz -> 200" || fail "GET /healthz -> $code"
+code=$(curl -sS -o "$TMP/health.json" -w '%{http_code}' --max-time "$TIMEOUT" "$API_URL/health" || echo 000)
+[[ "$code" == "200" ]] && pass "GET /health -> 200" || fail "GET /health -> $code"
 
 # --- 2. ingest one synthetic event ---------------------------------------------
 EVENT_ID="smoke-$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"

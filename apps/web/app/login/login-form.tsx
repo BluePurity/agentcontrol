@@ -11,11 +11,14 @@ import { Label } from "@/components/ui/label";
 import { ApiError } from "@/lib/api";
 import {
   AUTH_MODE,
+  GOOGLE_SIGN_IN_ENABLED,
   currentFirebaseUser,
   firebaseConfigured,
   postIdToken,
+  sendPasswordReset,
   signInWithEmail,
   signInWithGoogle,
+  signUpWithEmail,
 } from "@/lib/firebase";
 import { safeNextPath } from "@/lib/proxy-rules";
 
@@ -41,6 +44,8 @@ export function LoginForm() {
     AUTH_MODE === "firebase" && firebaseConfigured() ? "resume" : null,
   );
   const [error, setError] = useState<unknown>(null);
+  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [notice, setNotice] = useState<string | null>(null);
 
   const done = () => window.location.assign(next);
 
@@ -77,7 +82,8 @@ export function LoginForm() {
           credentials: "same-origin",
         });
       } else {
-        const user = await signInWithEmail(email, password);
+        const user =
+          mode === "signup" ? await signUpWithEmail(email, password) : await signInWithEmail(email, password);
         res = await postIdToken(user);
       }
       if (!res.ok) throw await toError(res);
@@ -102,14 +108,31 @@ export function LoginForm() {
     }
   }
 
+  async function onReset() {
+    setError(null);
+    setNotice(null);
+    if (!email) {
+      setError(new Error("Enter your email first, then choose \"Forgot password?\"."));
+      return;
+    }
+    try {
+      await sendPasswordReset(email);
+      setNotice(`If an account exists for ${email}, a reset link is on its way.`);
+    } catch (err) {
+      setError(new Error(firebaseMessage(err)));
+    }
+  }
+
   const misconfigured = AUTH_MODE === "firebase" && !firebaseConfigured();
+  const firebase = AUTH_MODE === "firebase";
+  const signup = firebase && mode === "signup";
 
   return (
     <Card className="w-full max-w-sm">
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-lg">
           <Activity className="size-5" aria-hidden />
-          Sign in to AgentControl
+          {signup ? "Create your AgentControl account" : "Sign in to AgentControl"}
         </CardTitle>
         <CardDescription>See what your AI agents are doing and what needs fixing.</CardDescription>
       </CardHeader>
@@ -138,25 +161,58 @@ export function LoginForm() {
               placeholder="you@company.com"
             />
           </div>
-          {AUTH_MODE === "firebase" && (
+          {firebase && (
             <div className="space-y-1.5">
-              <Label htmlFor="password">Password</Label>
+              <div className="flex items-center justify-between">
+                <Label htmlFor="password">Password</Label>
+                {!signup && (
+                  <button type="button" onClick={onReset} className="text-xs text-muted-foreground underline-offset-4 hover:underline">
+                    Forgot password?
+                  </button>
+                )}
+              </div>
               <Input
                 id="password"
                 type="password"
-                autoComplete="current-password"
+                autoComplete={signup ? "new-password" : "current-password"}
+                minLength={signup ? 8 : undefined}
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
             </div>
           )}
-          {error ? <ErrorNotice error={error} title="Couldn't sign in" /> : null}
+          {notice ? <p className="rounded-md border px-3 py-2 text-xs text-muted-foreground" role="status">{notice}</p> : null}
+          {error ? <ErrorNotice error={error} title={signup ? "Couldn't create account" : "Couldn't sign in"} /> : null}
           <Button type="submit" size="lg" className="w-full" disabled={!!busy || misconfigured}>
-            {busy === "resume" ? "Checking session…" : busy === "form" ? "Signing in…" : "Sign in"}
+            {busy === "resume"
+              ? "Checking session…"
+              : busy === "form"
+                ? signup
+                  ? "Creating account…"
+                  : "Signing in…"
+                : signup
+                  ? "Create account"
+                  : "Sign in"}
           </Button>
         </form>
-        {AUTH_MODE === "firebase" && (
+        {firebase && (
+          <p className="text-center text-sm text-muted-foreground">
+            {signup ? "Already have an account?" : "New to AgentControl?"}{" "}
+            <button
+              type="button"
+              className="font-medium text-foreground underline-offset-4 hover:underline"
+              onClick={() => {
+                setMode(signup ? "signin" : "signup");
+                setError(null);
+                setNotice(null);
+              }}
+            >
+              {signup ? "Sign in" : "Create an account"}
+            </button>
+          </p>
+        )}
+        {firebase && GOOGLE_SIGN_IN_ENABLED && (
           <>
             <div className="flex items-center gap-3 text-xs text-muted-foreground">
               <span className="h-px flex-1 bg-border" />
@@ -180,5 +236,8 @@ function firebaseMessage(err: unknown): string {
   }
   if (code.includes("popup-closed")) return "Google sign-in was cancelled.";
   if (code.includes("too-many-requests")) return "Too many attempts. Try again later.";
+  if (code.includes("email-already-in-use")) return "An account with this email already exists. Sign in instead.";
+  if (code.includes("weak-password")) return "Choose a stronger password (at least 8 characters).";
+  if (code.includes("invalid-email")) return "Enter a valid email address.";
   return err instanceof Error ? err.message : "Sign-in failed.";
 }
